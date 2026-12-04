@@ -195,8 +195,41 @@ await until(`document.querySelector('${walk}')?.textContent.includes('sem confir
 await evaluate('location.hash="#quest=610"');
 await until(`document.querySelector('${walk}')===null && !!document.querySelector('#quest-objectives')`);
 assert.equal(await evaluate(`document.querySelector('#quest-objectives h3')?.innerText`),'O que fazer');
-// Exercise a populated local script without changing the production data.
+// Validate production links before exercising malformed data in a fixture.
 assert.equal(await evaluate('typeof globalThis.QUEST_VIDEO_LINKS'), 'object');
+assert.equal(await evaluate(`(() => {
+  const quests=JSON.parse(document.querySelector('#quest-data').textContent).quests;
+  return Object.entries(globalThis.QUEST_VIDEO_LINKS).every(([id,videos])=>Object.hasOwn(quests,id) &&
+    Array.isArray(videos) && videos.length>0 && new Set(videos.map(v=>v.id)).size===videos.length &&
+    videos.every(v=>typeof v.id==='string' && /^[A-Za-z0-9_-]{11}$/.test(v.id) && typeof v.title==='string' &&
+      Number.isInteger(v.start) && v.start>=0 && v.start<=2147483647));
+})()`),true);
+const publishedPanel='#quest-videos';
+const videoCases=[
+  [8912,'pI0HPsUIN6Q',0,/Alliance route.+Classic\/SoD reference/],
+  [8912,'JX8qYakfVII',45,/Alliance.+WoW Forever guide/],
+  [8920,'JX8qYakfVII',57,/Horde.+WoW Forever guide/],
+  [8925,'urbBS0-APa8',0,/Portable Power Source.+Classic\/SoD reference/],
+  [8928,'y1cZEdeCdSY',0,/A Shifty Merchant.+Classic\/SoD reference/],
+  [8961,'GQo7CiJjeRo',1700,/Asharell replaces Cynders/],
+  [8967,'JX8qYakfVII',633,/Isalien/],
+  [8992,'JX8qYakfVII',672,/Kormok/],
+  [93422,'IVJlmqqUs3Q',0,/Blackthorne Blackout/],
+  [96301,'3T4rzzahdR4',0,/Power Wash/],
+  [96984,'c9SdP6CNDuY',0,/Heart of Disruption/],
+];
+for(const [lang,heading] of [['en','YouTube videos'],['pt-BR','Vídeos do YouTube']]) {
+  await evaluate(`(()=>{const e=document.querySelector('#language');e.value=${JSON.stringify(lang)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  for(const [id,video,start,label] of videoCases){
+    await evaluate(`location.hash='#quest=${id}'`);
+    await until(`document.querySelector('#quest-command')?.value.endsWith('(${id}))') && !!document.querySelector('${publishedPanel} a')`);
+    assert.equal(await evaluate(`document.querySelector('${publishedPanel} h3').innerText`),heading);
+    const href=`https://www.youtube.com/watch?v=${video}${start?'&t='+start+'s':''}`;
+    assert.match(await evaluate(`[...document.querySelectorAll('${publishedPanel} a')].find(a=>a.href===${JSON.stringify(href)} && a.getClientRects().length)?.innerText ?? ''`),label);
+    assert.ok(await evaluate(`document.documentElement.scrollWidth<=innerWidth`),'published video links overflow at 320px');
+    if(id===8920)assert.equal(await evaluate(`document.querySelector('${publishedPanel} a[href*="pI0HPsUIN6Q"]')`),null,'Alliance route must not be attached to the Horde starter');
+  }
+}
 const fixture=await mkdtemp(join(process.env.TMPDIR || tmpdir(),'quest-videos-'));
 try {
   for(const name of ['quest-finder.html','npc-quest-data.js','quest-walkthrough-data.js'])
